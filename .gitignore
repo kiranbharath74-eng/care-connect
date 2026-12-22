@@ -1,0 +1,27 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+backend/.pytest_cache/
+backend/.env
+backend/uploads/*
+!backend/uploads/.gitkeep
+backend/care_connect.db
+*.db
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.env
+frontend/.env.local
+
+# IDE / OS / Logs
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.log
