@@ -1,0 +1,33 @@
+from app.models.models import (
+    Appointment,
+    AuditLog,
+    ClinicLocation,
+    Consultation,
+    Conversation,
+    DoctorAvailability,
+    DoctorProfile,
+    MedicalReport,
+    Message,
+    Notification,
+    PatientProfile,
+    Payment,
+    SupportRequest,
+    User,
+)
+
+__all__ = [
+    "User",
+    "PatientProfile",
+    "DoctorProfile",
+    "DoctorAvailability",
+    "Appointment",
+    "Conversation",
+    "Message",
+    "MedicalReport",
+    "Consultation",
+    "Notification",
+    "Payment",
+    "SupportRequest",
+    "AuditLog",
+    "ClinicLocation",
+]
