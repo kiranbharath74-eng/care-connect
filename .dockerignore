@@ -1,0 +1,14 @@
+.git
+**/.venv
+**/venv
+**/node_modules
+**/__pycache__
+**/.pytest_cache
+frontend/dist
+backend/.env
+backend/care_connect.db
+backend/uploads/*
+!backend/uploads/.gitkeep
+*.log
+*.db
+AppointmentBookingPage.jsx
