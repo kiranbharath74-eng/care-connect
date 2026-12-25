@@ -29,6 +29,7 @@ import PortalLayout from './layouts/PortalLayout';
 import LaunchPage from './pages/LaunchPage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
+import ResetPasswordPage from './pages/ResetPasswordPage';
 import AboutPage from './pages/AboutPage';
 import ServicesPage from './pages/ServicesPage';
 import PublicDoctorsPage from './pages/PublicDoctorsPage';
@@ -132,6 +133,7 @@ export default function App() {
             <Route path="/" element={<LaunchPage />} />
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
+            <Route path="/reset-password" element={<ResetPasswordPage />} />
             <Route path="/about" element={<AboutPage />} />
             <Route path="/services" element={<ServicesPage />} />
             <Route path="/doctors" element={<PublicDoctorsPage />} />

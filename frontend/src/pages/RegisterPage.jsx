@@ -1,7 +1,7 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { motion } from 'framer-motion';
-import { CheckCircle2, Eye, EyeOff, UserPlus } from 'lucide-react';
+import { CheckCircle2, Eye, EyeOff, MailCheck, Send, UserPlus } from 'lucide-react';
 import PublicNavbar from '../components/PublicNavbar';
 import { CareConnectLogoSVG } from '../components/CareConnectLogo3D';
 import { useAuth } from '../hooks/useAuth';
@@ -45,19 +45,95 @@ export default function RegisterPage() {
   const [successMsg, setSuccessMsg] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  // Gmail SMTP OTP verification state
+  const [smtpEnabled, setSmtpEnabled] = useState(false);
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpVerifying, setOtpVerifying] = useState(false);
+  const [otpMessage, setOtpMessage] = useState('');
+  const [otpError, setOtpError] = useState('');
+  const [emailVerified, setEmailVerified] = useState(false);
+  const [emailVerificationToken, setEmailVerificationToken] = useState('');
+
   const { login } = useAuth();
   const { t } = useLanguage();
   const navigate = useNavigate();
 
   const strength = useMemo(() => getPasswordStrength(form.password), [form.password]);
 
+  useEffect(() => {
+    apiRequest('/auth/email-verification/status')
+      .then((res) => setSmtpEnabled(Boolean(res?.configured)))
+      .catch(() => setSmtpEnabled(false));
+  }, []);
+
   const onChange = (e) => {
-    setForm((prev) => ({ ...prev, [e.target.name]: e.target.value }));
+    const { name, value } = e.target;
+    setForm((prev) => ({ ...prev, [name]: value }));
+    if (name === 'email') {
+      setOtpSent(false);
+      setOtpCode('');
+      setOtpMessage('');
+      setOtpError('');
+      setEmailVerified(false);
+      setEmailVerificationToken('');
+    }
+  };
+
+  const handleSendOtp = async () => {
+    setOtpError('');
+    setOtpMessage('');
+    const trimmed = form.email.trim();
+    if (!trimmed || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setOtpError('Please enter a valid Gmail / email address (including @) first.');
+      return;
+    }
+    setOtpSending(true);
+    try {
+      const res = await apiRequest('/auth/email-verification/send-otp', {
+        method: 'POST',
+        body: JSON.stringify({ email: trimmed, purpose: 'register' }),
+      });
+      setOtpSent(true);
+      setOtpMessage(res.message || 'Verification code sent via Gmail SMTP! Check your Inbox and Spam folder.');
+    } catch (err) {
+      setOtpError(err.message || 'Failed to send verification code.');
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  const handleVerifyOtp = async () => {
+    setOtpError('');
+    setOtpMessage('');
+    if (otpCode.trim().length < 6) {
+      setOtpError('Please enter the 6-digit verification code from your Gmail.');
+      return;
+    }
+    setOtpVerifying(true);
+    try {
+      const res = await apiRequest('/auth/email-verification/verify-otp', {
+        method: 'POST',
+        body: JSON.stringify({ email: form.email.trim(), otp_code: otpCode.trim() }),
+      });
+      setEmailVerified(true);
+      setEmailVerificationToken(res.email_verification_token);
+      setOtpMessage(res.message || 'Email verified successfully!');
+    } catch (err) {
+      setOtpError(err.message || 'Invalid or expired verification code.');
+    } finally {
+      setOtpVerifying(false);
+    }
   };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    if (smtpEnabled && !emailVerified) {
+      setError('Please verify your Gmail / email address with the 6-digit SMTP verification code before creating your account.');
+      return;
+    }
     if (!isValidIndianMobile(form.phone)) {
       setError(t('indianMobileError'));
       return;
@@ -76,6 +152,7 @@ export default function RegisterPage() {
       const payload = {
         ...form,
         date_of_birth: form.date_of_birth || null,
+        email_verification_token: emailVerificationToken || null,
       };
       const data = await apiRequest('/auth/register', {
         method: 'POST',
@@ -140,16 +217,68 @@ export default function RegisterPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-slate-700 mb-1">{t('emailAddress')} *</label>
-              <input
-                type="email"
-                name="email"
-                required
-                value={form.email}
-                onChange={onChange}
-                placeholder="ramesh@example.com"
-                className="input-field"
-              />
+              <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center justify-between">
+                <span>{t('emailAddress')} *</span>
+                {emailVerified && (
+                  <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700">
+                    <MailCheck className="w-3.5 h-3.5" /> Verified
+                  </span>
+                )}
+              </label>
+              <div className="flex gap-2">
+                <input
+                  type="email"
+                  name="email"
+                  required
+                  value={form.email}
+                  onChange={onChange}
+                  placeholder="you@gmail.com"
+                  className="input-field flex-1"
+                />
+                {smtpEnabled && !emailVerified && (
+                  <button
+                    type="button"
+                    onClick={handleSendOtp}
+                    disabled={otpSending}
+                    className="btn-secondary text-xs whitespace-nowrap px-3 shrink-0"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    {otpSending ? 'Sending...' : otpSent ? 'Resend' : 'Verify Gmail'}
+                  </button>
+                )}
+              </div>
+
+              {smtpEnabled && otpSent && !emailVerified && (
+                <div className="mt-2 p-2.5 rounded-xl bg-sky-50 border border-cyan-200 space-y-2">
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value)}
+                      placeholder="Enter verification code from Gmail"
+                      className="input-field text-xs font-mono flex-1"
+                      maxLength={12}
+                    />
+                    <button
+                      type="button"
+                      onClick={handleVerifyOtp}
+                      disabled={otpVerifying}
+                      className="btn-teal text-xs whitespace-nowrap px-3 shrink-0"
+                    >
+                      {otpVerifying ? 'Checking...' : 'Confirm Code'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {otpMessage && (
+                <p className={`text-[11px] mt-1 font-medium ${emailVerified ? 'text-emerald-700' : 'text-cyan-800'}`}>
+                  {otpMessage}
+                </p>
+              )}
+              {otpError && (
+                <p className="text-[11px] mt-1 font-medium text-rose-600">{otpError}</p>
+              )}
             </div>
 
             <div>

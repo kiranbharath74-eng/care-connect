@@ -49,6 +49,31 @@ class ForgotPasswordRequest(BaseModel):
     email: EmailStr
 
 
+class EmailOtpSendRequest(BaseModel):
+    email: EmailStr
+    purpose: str = Field(default="register", pattern=r"^(register|verify)$")
+
+
+class EmailOtpVerifyRequest(BaseModel):
+    email: EmailStr
+    otp_code: str = Field(min_length=6, max_length=12)
+
+
+class ResetPasswordRequest(BaseModel):
+    email: Optional[EmailStr] = None
+    token: Optional[str] = None
+    otp_code: Optional[str] = Field(default=None, min_length=6, max_length=12)
+    new_password: str = Field(min_length=8, max_length=128)
+    confirm_password: str = Field(min_length=8, max_length=128)
+
+    @field_validator("confirm_password")
+    @classmethod
+    def reset_passwords_match(cls, v: str, info) -> str:
+        if "new_password" in info.data and v != info.data["new_password"]:
+            raise ValueError("Passwords do not match")
+        return v
+
+
 class ChangePasswordRequest(BaseModel):
     current_password: str = Field(min_length=1)
     new_password: str = Field(min_length=8)
@@ -68,6 +93,7 @@ class PatientRegisterRequest(BaseModel):
     emergency_contact: Optional[str] = None
     password: str = Field(min_length=8, max_length=128)
     confirm_password: str = Field(min_length=8, max_length=128)
+    email_verification_token: Optional[str] = None
 
     @field_validator("phone")
     @classmethod

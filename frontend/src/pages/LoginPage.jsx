@@ -4,8 +4,10 @@ import { motion } from 'framer-motion';
 import {
   ArrowLeft,
   ArrowRight,
+  CheckCircle2,
   Eye,
   EyeOff,
+  KeyRound,
   Lock,
   Mail,
   UserCheck,
@@ -33,8 +35,16 @@ export default function LoginPage() {
   const [submitting, setSubmitting] = useState(false);
 
   const [forgotOpen, setForgotOpen] = useState(false);
+  const [gmailStatus, setGmailStatus] = useState(null);
   const [forgotEmail, setForgotEmail] = useState('');
-  const [forgotMsg, setForgotMsg] = useState('');
+  const [forgotLoading, setForgotLoading] = useState(false);
+  const [forgotResult, setForgotResult] = useState(null);
+  const [forgotErr, setForgotErr] = useState('');
+  const [otpInput, setOtpInput] = useState('');
+  const [resetNewPw, setResetNewPw] = useState('');
+  const [resetConfirmPw, setResetConfirmPw] = useState('');
+  const [resettingPw, setResettingPw] = useState(false);
+  const [resetDoneMsg, setResetDoneMsg] = useState('');
 
   const { login, lowDataMode } = useAuth();
   const { t } = useLanguage();
@@ -67,16 +77,59 @@ export default function LoginPage() {
 
   const handleForgotSubmit = async (e) => {
     e.preventDefault();
-    setForgotMsg('');
+    setForgotErr('');
+    setForgotResult(null);
+    setResetDoneMsg('');
+    setForgotLoading(true);
     try {
       const res = await apiRequest('/auth/forgot-password', {
         method: 'POST',
         body: JSON.stringify({ email: forgotEmail }),
       });
-      setForgotMsg(res.message);
+      setForgotResult(res);
     } catch (err) {
-      setForgotMsg(err.message);
+      setForgotErr(err.message);
+    } finally {
+      setForgotLoading(false);
     }
+  };
+
+  const handleModalResetPassword = async (e) => {
+    e.preventDefault();
+    setForgotErr('');
+    if (resetNewPw !== resetConfirmPw) {
+      setForgotErr('Passwords do not match.');
+      return;
+    }
+    setResettingPw(true);
+    try {
+      const res = await apiRequest('/auth/reset-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          email: forgotEmail.trim(),
+          otp_code: otpInput.trim(),
+          new_password: resetNewPw,
+          confirm_password: resetConfirmPw,
+        }),
+      });
+      setResetDoneMsg(res.message);
+      setEmail(forgotEmail.trim());
+      setPassword('');
+    } catch (err) {
+      setForgotErr(err.message);
+    } finally {
+      setResettingPw(false);
+    }
+  };
+
+  const closeForgotModal = () => {
+    setForgotOpen(false);
+    setForgotResult(null);
+    setForgotErr('');
+    setOtpInput('');
+    setResetNewPw('');
+    setResetConfirmPw('');
+    setResetDoneMsg('');
   };
 
   return (
@@ -197,7 +250,10 @@ export default function LoginPage() {
               </label>
               <button
                 type="button"
-                onClick={() => setForgotOpen(true)}
+                onClick={() => {
+                  setForgotOpen(true);
+                  apiRequest('/auth/gmail-status').then(setGmailStatus).catch(() => setGmailStatus({ unreachable: true }));
+                }}
                 className="font-semibold text-care-royal hover:underline"
               >
                 {t('forgotPassword')}
@@ -243,42 +299,119 @@ export default function LoginPage() {
         </motion.div>
       </main>
 
-      {/* Forgot Password Modal */}
+      {/* Forgot Password (Gmail Reset Link & OTP) Modal */}
       {forgotOpen && (
-        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="glass-card max-w-md w-full p-6 relative">
+        <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+          <div className="glass-card max-w-md w-full p-6 relative space-y-4">
             <button
               type="button"
-              onClick={() => {
-                setForgotOpen(false);
-                setForgotMsg('');
-              }}
+              onClick={closeForgotModal}
               className="absolute right-4 top-4 text-slate-400 hover:text-slate-700"
             >
               <X className="w-5 h-5" />
             </button>
-            <h3 className="font-display font-bold text-lg text-slate-900">{t('passwordRecovery')}</h3>
-            <p className="text-xs text-slate-500 mt-1">
-              {t('passwordRecoveryDesc')}
-            </p>
-            <form onSubmit={handleForgotSubmit} className="mt-4 space-y-3">
-              <input
-                type="email"
-                required
-                value={forgotEmail}
-                onChange={(e) => setForgotEmail(e.target.value)}
-                placeholder="registered-email@example.com"
-                className="input-field"
-              />
-              {forgotMsg && (
-                <p className="text-xs p-3 rounded-xl bg-cyan-50 text-cyan-900 border border-cyan-200">
-                  {forgotMsg}
-                </p>
+            <div>
+              <h3 className="font-display font-bold text-lg text-slate-900 flex items-center gap-2">
+                <Mail className="w-5 h-5 text-care-royal" />
+                {t('passwordRecovery')}
+              </h3>
+              <p className="text-xs text-slate-500 mt-1">
+                {t('passwordRecoveryDesc')}
+              </p>
+              {gmailStatus && (
+                <div
+                  className={`mt-2 px-3 py-2 rounded-xl text-[11px] font-medium border ${
+                    gmailStatus.unreachable
+                      ? 'bg-rose-50 border-rose-200 text-rose-700'
+                      : gmailStatus.configured
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                        : 'bg-amber-50 border-amber-200 text-amber-800'
+                  }`}
+                >
+                  {gmailStatus.unreachable
+                    ? 'Backend server (port 8000) is not running. Start uvicorn to send or reset passwords.'
+                    : gmailStatus.configured
+                      ? `Gmail SMTP active (${gmailStatus.sender})`
+                      : 'Gmail SMTP is not configured in backend/.env. Add SMTP_USER & SMTP_PASSWORD to send verification emails.'}
+                </div>
               )}
-              <button type="submit" className="btn-primary w-full text-xs">
-                {t('submitRecovery')}
-              </button>
-            </form>
+            </div>
+
+            {forgotErr && (
+              <p className="text-xs p-3 rounded-xl bg-rose-50 text-rose-700 border border-rose-200">
+                {forgotErr}
+              </p>
+            )}
+
+            {resetDoneMsg ? (
+              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-center space-y-3">
+                <CheckCircle2 className="w-8 h-8 text-emerald-600 mx-auto" />
+                <p className="text-xs font-semibold text-emerald-900">{resetDoneMsg}</p>
+                <button type="button" onClick={closeForgotModal} className="btn-primary text-xs w-full">
+                  {t('login')}
+                </button>
+              </div>
+            ) : !forgotResult ? (
+              <form onSubmit={handleForgotSubmit} className="space-y-3">
+                <input
+                  type="email"
+                  required
+                  value={forgotEmail}
+                  onChange={(e) => setForgotEmail(e.target.value)}
+                  placeholder="your-gmail@gmail.com"
+                  className="input-field"
+                />
+                <button type="submit" disabled={forgotLoading} className="btn-primary w-full text-xs py-2.5">
+                  {forgotLoading ? 'Sending to Gmail...' : t('submitRecovery')}
+                </button>
+              </form>
+            ) : (
+              <div className="space-y-4">
+                <div className="p-3 rounded-xl bg-cyan-50 text-cyan-950 border border-cyan-200 text-xs">
+                  <p>{forgotResult.message}</p>
+                </div>
+
+                <form onSubmit={handleModalResetPassword} className="space-y-3 border-t border-slate-200 pt-3">
+                  <p className="text-[11px] font-semibold text-slate-600">
+                    {t('enterCodeFromGmailPrompt')}
+                  </p>
+                  <div className="relative">
+                    <KeyRound className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      required
+                      minLength={6}
+                      value={otpInput}
+                      onChange={(e) => setOtpInput(e.target.value)}
+                      placeholder={t('otpCodeLabel')}
+                      className="input-field pl-9 font-mono text-xs"
+                    />
+                  </div>
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={resetNewPw}
+                    onChange={(e) => setResetNewPw(e.target.value)}
+                    placeholder={t('newPasswordLabel')}
+                    className="input-field text-xs"
+                  />
+                  <input
+                    type="password"
+                    required
+                    minLength={8}
+                    value={resetConfirmPw}
+                    onChange={(e) => setResetConfirmPw(e.target.value)}
+                    onPaste={(e) => e.preventDefault()}
+                    placeholder={t('confirmPasswordLabel')}
+                    className="input-field text-xs"
+                  />
+                  <button type="submit" disabled={resettingPw} className="btn-primary w-full text-xs py-2.5">
+                    {resettingPw ? 'Updating Password...' : t('updatePasswordBtn')}
+                  </button>
+                </form>
+              </div>
+            )}
           </div>
         </div>
       )}
