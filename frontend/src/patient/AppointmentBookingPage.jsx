@@ -97,6 +97,10 @@ export default function AppointmentBookingPage() {
       setError('Please select a doctor, date, and available time slot.');
       return;
     }
+    if (consultationType === 'online' && paymentMethod !== 'upi_qr') {
+      setError('Pay later at clinic is not available for Video Consultations. Please pay via UPI Scanner.');
+      return;
+    }
     if (paymentMethod === 'upi_qr' && upiRef.trim().length < 6) {
       setError('Please scan the CARE CONNECT UPI QR code and enter your UPI Transaction / UTR Reference (min 6 chars), or click Auto-Fill Demo UTR.');
       return;
@@ -313,7 +317,10 @@ export default function AppointmentBookingPage() {
             <div className="grid grid-cols-2 gap-3">
               <button
                 type="button"
-                onClick={() => setConsultationType('online')}
+                onClick={() => {
+                  setConsultationType('online');
+                  setPaymentMethod('upi_qr');
+                }}
                 className={`p-3 rounded-xl border text-left flex items-center gap-3 transition ${
                   consultationType === 'online'
                     ? 'border-care-royal bg-sky-50/80 ring-2 ring-cyan-200'
@@ -413,7 +420,7 @@ export default function AppointmentBookingPage() {
             <label className="block text-xs font-semibold text-slate-700">
               {t('paymentMethodLabel')}
             </label>
-            <div className="grid sm:grid-cols-2 gap-3">
+            <div className={`grid gap-3 ${consultationType === 'in_person' ? 'sm:grid-cols-2' : 'grid-cols-1'}`}>
               <button
                 type="button"
                 onClick={() => setPaymentMethod('upi_qr')}
@@ -426,24 +433,30 @@ export default function AppointmentBookingPage() {
                 <QrCode className="w-5 h-5 text-care-royal shrink-0" />
                 <div>
                   <p className="text-xs font-bold text-slate-900">{t('payViaUpiScanner')}</p>
-                  <p className="text-[11px] text-slate-500">GPay, PhonePe, Paytm, BHIM</p>
+                  <p className="text-[11px] text-slate-500">
+                    {consultationType === 'online'
+                      ? 'Required for Video Consultations — GPay, PhonePe, Paytm, BHIM'
+                      : 'GPay, PhonePe, Paytm, BHIM'}
+                  </p>
                 </div>
               </button>
-              <button
-                type="button"
-                onClick={() => setPaymentMethod('pay_at_clinic')}
-                className={`p-3 rounded-xl border text-left flex items-center gap-3 transition ${
-                  paymentMethod === 'pay_at_clinic'
-                    ? 'border-care-teal bg-teal-50/80 ring-2 ring-teal-200'
-                    : 'border-slate-200 bg-white'
-                }`}
-              >
-                <Clock className="w-5 h-5 text-care-teal shrink-0" />
-                <div>
-                  <p className="text-xs font-bold text-slate-900">{t('payLaterClinic')}</p>
-                  <p className="text-[11px] text-slate-500">Pay via UPI later or in person</p>
-                </div>
-              </button>
+              {consultationType === 'in_person' && (
+                <button
+                  type="button"
+                  onClick={() => setPaymentMethod('pay_at_clinic')}
+                  className={`p-3 rounded-xl border text-left flex items-center gap-3 transition ${
+                    paymentMethod === 'pay_at_clinic'
+                      ? 'border-care-teal bg-teal-50/80 ring-2 ring-teal-200'
+                      : 'border-slate-200 bg-white'
+                  }`}
+                >
+                  <Clock className="w-5 h-5 text-care-teal shrink-0" />
+                  <div>
+                    <p className="text-xs font-bold text-slate-900">{t('payLaterClinic')}</p>
+                    <p className="text-[11px] text-slate-500">Pay via UPI later or in person</p>
+                  </div>
+                </button>
+              )}
             </div>
 
             {paymentMethod === 'upi_qr' && (

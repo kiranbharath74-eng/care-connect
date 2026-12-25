@@ -21,6 +21,7 @@ from app.models.models import (
     MedicalReport,
     Message,
     Notification,
+    PasswordResetToken,
     PatientProfile,
     Payment,
     SupportRequest,
@@ -66,6 +67,7 @@ def _clear_patient_data(db: Session, patient: PatientProfile) -> None:
         db.query(Conversation).filter(Conversation.id.in_(conv_ids)).delete(synchronize_session=False)
 
     db.query(Notification).filter(Notification.user_id == patient.user_id).delete(synchronize_session=False)
+    db.query(PasswordResetToken).filter(PasswordResetToken.user_id == patient.user_id).delete(synchronize_session=False)
     db.query(SupportRequest).filter(SupportRequest.user_id == patient.user_id).delete(synchronize_session=False)
 
 

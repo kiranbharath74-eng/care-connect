@@ -70,7 +70,9 @@ export async function apiRequest(path, options = {}) {
               return field && field !== 'body' ? `${field}: ${d.msg}` : d.msg;
             })
             .join(' | ')
-          : `Request failed (${response.status})`;
+          : response.status >= 500
+            ? `Backend server unreachable or error (${response.status}). Make sure FastAPI backend is running on port 8000.`
+            : `Request failed (${response.status})`;
     const error = new Error(detail);
     error.status = response.status;
     throw error;

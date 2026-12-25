@@ -98,6 +98,9 @@ def test_patient_booking_double_booking_and_doctor_workflow(client: TestClient):
             "appointment_time": chosen_slot,
             "consultation_type": "online",
             "reason": "Persistent cough and seasonal fever check",
+            "payment_method": "upi_qr",
+            "upi_app": "Google Pay",
+            "upi_ref_number": "435400112233",
         },
     )
     assert book_res.status_code == 201, book_res.text
@@ -114,6 +117,9 @@ def test_patient_booking_double_booking_and_doctor_workflow(client: TestClient):
             "appointment_time": chosen_slot,
             "consultation_type": "online",
             "reason": "Duplicate slot test",
+            "payment_method": "upi_qr",
+            "upi_app": "Google Pay",
+            "upi_ref_number": "435400112244",
         },
     )
     assert dup_book.status_code == 409
@@ -316,6 +322,9 @@ def test_video_consultation_websocket_room(client: TestClient):
             "appointment_time": slots[0],
             "consultation_type": "online",
             "reason": "Video consultation test",
+            "payment_method": "upi_qr",
+            "upi_app": "PhonePe",
+            "upi_ref_number": "435400556677",
         },
     )
     assert appt.status_code == 201
@@ -366,7 +375,8 @@ def test_upi_scanner_payments_and_receipts(client: TestClient):
     assert paid_data["transaction_id"].startswith("UPI-CC-")
     assert paid_data["upi_app"] == "PhonePe"
 
-    pending_appt = client.post(
+    # Pay later at clinic must be rejected for video (online) consultations
+    blocked_online_pay_later = client.post(
         "/api/appointments",
         headers=_auth_header(pt_token),
         json={
@@ -374,7 +384,23 @@ def test_upi_scanner_payments_and_receipts(client: TestClient):
             "appointment_date": target_dt.isoformat(),
             "appointment_time": slots[1],
             "consultation_type": "online",
-            "reason": "Pay later via UPI scanner test",
+            "reason": "Video consultation pay later should fail",
+            "payment_method": "pay_at_clinic",
+        },
+    )
+    assert blocked_online_pay_later.status_code == 400
+
+    bengaluru_clinic = client.get("/api/public/clinics").json()["items"][0]
+    pending_appt = client.post(
+        "/api/appointments",
+        headers=_auth_header(pt_token),
+        json={
+            "doctor_id": 1,
+            "appointment_date": target_dt.isoformat(),
+            "appointment_time": slots[1],
+            "consultation_type": "in_person",
+            "clinic_location_id": bengaluru_clinic["id"],
+            "reason": "Pay later at clinic then complete via UPI scanner test",
             "payment_method": "pay_at_clinic",
         },
     )
@@ -457,3 +483,199 @@ def test_bengaluru_main_hospital_and_in_person_address_requirement(client: TestC
     assert c_data["clinic_state"] == "Karnataka"
     assert c_data["clinic_pincode"] == "560011"
     assert c_data["clinic_address"] == bengaluru_clinic["address"]
+
+
+def test_forgot_password_gmail_link_and_otp_reset(client: TestClient, monkeypatch):
+    # Register a user with a Gmail address
+    reg = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Ananya Gmail",
+            "email": "ananya.reset@gmail.com",
+            "phone": "+91-9845012345",
+            "gender": "Female",
+            "address": "10 Main St",
+            "village": "Nelamangala",
+            "city": "Bengaluru",
+            "state": "Karnataka",
+            "password": "OldPassword@123",
+            "confirm_password": "OldPassword@123",
+        },
+    )
+    assert reg.status_code == 201, reg.text
+
+    # 1. When Gmail SMTP is not configured, demo fallback is gone and 503 is returned
+    monkeypatch.setattr("app.api.auth.is_gmail_smtp_configured", lambda: False)
+    unconfigured = client.post(
+        "/api/auth/forgot-password",
+        json={"email": "ananya.reset@gmail.com"},
+    )
+    assert unconfigured.status_code == 503
+
+    # 2. Live Gmail SMTP mode hides token/OTP from HTTP response and invokes email sender
+    sent_payloads = []
+    monkeypatch.setattr("app.api.auth.is_gmail_smtp_configured", lambda: True)
+    monkeypatch.setattr(
+        "app.api.auth.send_password_reset_email",
+        lambda **kwargs: sent_payloads.append(kwargs),
+    )
+
+    forgot_gmail_1 = client.post(
+        "/api/auth/forgot-password",
+        json={"email": "ananya.reset@gmail.com"},
+    )
+    assert forgot_gmail_1.status_code == 200
+    body_1 = forgot_gmail_1.json()
+    assert body_1["sent_via"] == "gmail_smtp"
+    assert "demo_mode" not in body_1
+    assert "demo_otp" not in body_1
+    assert "reset_link" not in body_1
+    assert len(sent_payloads) == 1
+    token_1 = sent_payloads[0]["reset_link"].split("token=")[-1]
+
+    # Reset via link token sent to Gmail
+    reset_1 = client.post(
+        "/api/auth/reset-password",
+        json={
+            "token": token_1,
+            "new_password": "NewPassword@456",
+            "confirm_password": "NewPassword@456",
+        },
+    )
+    assert reset_1.status_code == 200
+
+    # Token is single-use
+    reuse = client.post(
+        "/api/auth/reset-password",
+        json={
+            "token": token_1,
+            "new_password": "AnotherPassword@789",
+            "confirm_password": "AnotherPassword@789",
+        },
+    )
+    assert reuse.status_code == 400
+
+    # Login succeeds with the new password
+    login_new = client.post(
+        "/api/auth/login",
+        json={"email": "ananya.reset@gmail.com", "password": "NewPassword@456", "role": "patient"},
+    )
+    assert login_new.status_code == 200
+
+    # 3. Reset via 6-digit OTP received in Gmail
+    forgot_gmail_2 = client.post(
+        "/api/auth/forgot-password",
+        json={"email": "ananya.reset@gmail.com"},
+    )
+    assert forgot_gmail_2.status_code == 200
+    assert len(sent_payloads) == 2
+
+    reset_otp = client.post(
+        "/api/auth/reset-password",
+        json={
+            "email": "ananya.reset@gmail.com",
+            "otp_code": sent_payloads[1]["otp_code"],
+            "new_password": "GmailUpdated@999",
+            "confirm_password": "GmailUpdated@999",
+        },
+    )
+    assert reset_otp.status_code == 200
+
+    login_final = client.post(
+        "/api/auth/login",
+        json={"email": "ananya.reset@gmail.com", "password": "GmailUpdated@999", "role": "patient"},
+    )
+    assert login_final.status_code == 200
+
+
+def test_smtp_email_otp_verification_flow(client: TestClient, monkeypatch):
+    # Invalid email without '@' must be rejected with 422
+    bad_email = client.post(
+        "/api/auth/email-verification/send-otp",
+        json={"email": "kiranbharath74gmail.com", "purpose": "register"},
+    )
+    assert bad_email.status_code == 422
+
+    # Mock Gmail SMTP sending so tests run offline
+    monkeypatch.setattr("app.api.auth.is_gmail_smtp_configured", lambda: True)
+    sent_otps = []
+
+    def fake_send_otp(recipient_email: str, otp_code: str, expires_minutes: int = 15):
+        sent_otps.append((recipient_email, otp_code))
+
+    monkeypatch.setattr("app.api.auth.send_email_verification_otp", fake_send_otp)
+
+    status_res = client.get("/api/auth/email-verification/status")
+    assert status_res.status_code == 200
+    assert status_res.json()["configured"] is True
+
+    send_res = client.post(
+        "/api/auth/email-verification/send-otp",
+        json={"email": "kiranbharath74@gmail.com", "purpose": "register"},
+    )
+    assert send_res.status_code == 200, send_res.text
+    assert len(sent_otps) == 1
+    assert sent_otps[0][0] == "kiranbharath74@gmail.com"
+    real_otp = sent_otps[0][1]
+    assert len(real_otp) == 6 and real_otp.isdigit()
+
+    # Wrong OTP must be rejected
+    wrong_res = client.post(
+        "/api/auth/email-verification/verify-otp",
+        json={"email": "kiranbharath74@gmail.com", "otp_code": "000000" if real_otp != "000000" else "999999"},
+    )
+    assert wrong_res.status_code == 400
+
+    # Correct OTP succeeds and returns verification token
+    verify_res = client.post(
+        "/api/auth/email-verification/verify-otp",
+        json={"email": "kiranbharath74@gmail.com", "otp_code": real_otp},
+    )
+    assert verify_res.status_code == 200, verify_res.text
+    token = verify_res.json()["email_verification_token"]
+    assert token
+
+    # OTP is single-use
+    reuse_res = client.post(
+        "/api/auth/email-verification/verify-otp",
+        json={"email": "kiranbharath74@gmail.com", "otp_code": real_otp},
+    )
+    assert reuse_res.status_code == 400
+
+    # Registering with a mismatched email token must fail with 400
+    mismatch_reg = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Wrong Email",
+            "email": "someone.else@gmail.com",
+            "phone": "9876543210",
+            "gender": "Male",
+            "address": "12 Main Road",
+            "village": "Rampur",
+            "city": "Bengaluru",
+            "state": "Karnataka",
+            "password": "Password@123",
+            "confirm_password": "Password@123",
+            "email_verification_token": token,
+        },
+    )
+    assert mismatch_reg.status_code == 400
+
+    # Registering with matching verified token succeeds
+    ok_reg = client.post(
+        "/api/auth/register",
+        json={
+            "full_name": "Kiran Bharath",
+            "email": "kiranbharath74@gmail.com",
+            "phone": "9876543210",
+            "gender": "Male",
+            "address": "12 Main Road",
+            "village": "Rampur",
+            "city": "Bengaluru",
+            "state": "Karnataka",
+            "password": "Password@123",
+            "confirm_password": "Password@123",
+            "email_verification_token": token,
+        },
+    )
+    assert ok_reg.status_code == 201, ok_reg.text

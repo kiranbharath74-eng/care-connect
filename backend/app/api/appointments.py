@@ -192,6 +192,12 @@ def book_appointment(
     db.add(appt)
     db.flush()
 
+    if payload.consultation_type == "online" and payload.payment_method not in ("upi_qr", "upi_id"):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Pay later at clinic is not available for Video Consultations. Please complete payment via UPI.",
+        )
+
     if payload.payment_method in ("upi_qr", "upi_id"):
         if not payload.upi_ref_number or len(payload.upi_ref_number.strip()) < 6:
             raise HTTPException(
